@@ -20,9 +20,17 @@ COLS = {
     "feasible": "feasible",   # True if QoS is met
     "seconds": "seconds",
 }
-OPTIMUM = "exact"                                # Result.algorithm of the exact optimum
+OPTIMUM_ORDER = ("dp" ,"exact")                               # Result.algorithm of the exact optimum
 HEURISTICS = ["greedy", "equal_split"]               # Result.algorithm names compared with the optimum
 CHARACTERISTICS = ["cache_sensitivity", "memory_intensity", "nonlinearity"]  # MOD-4
+
+def optimum_method(df: pd.DataFrame) -> str:
+    """Pick the reference method: DP if the CSV has it, otherwise the exact search."""
+    present = set(df[COLS["method"]])
+    for name in OPTIMUM_ORDER:
+        if name in present:
+            return name
+    raise ValueError(f"No optimum method in CSV; expected one of {OPTIMUM_ORDER}")
 
 def load_results(path) -> pd.DataFrame:
     df = pd.read_csv(path)
@@ -36,8 +44,9 @@ def add_gap(df: pd.DataFrame) -> pd.DataFrame:
     """gap = (optimum - heuristic) / optimum, both on the objective score.
     NaN when the method breaks QoS or when the mix has no feasible optimum."""
     m, me, t, f = COLS["mix"], COLS["method"], COLS["score"], COLS["feasible"]
+    ref = optimum_method(df)
     opt = (
-        df[(df[me] == OPTIMUM) & df[f]]
+        df[(df[me] == ref) & df[f]]
         .drop_duplicates(m)
         .set_index(m)[t]
         .rename("optimum")
