@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from cbp.algorithms.dp import dp, dp_table
@@ -49,6 +50,48 @@ def test_impossible_qos_returns_best_allocation_marked_infeasible():
 
     assert not result.feasible
     assert result.score == pytest.approx(exact(problem).score)
+
+
+def test_dp_matches_exact_on_seeded_random_mixes():
+    rng = np.random.default_rng(20261129)
+    feasible_cases = 0
+    infeasible_cases = 0
+
+    for case in range(250):
+        n = int(rng.integers(1, 5))
+        C = int(rng.integers(n, n + 6))
+        B = int(rng.integers(n, n + 6))
+        objective = str(rng.choice(("sum", "worst")))
+        qos_mode = case % 3
+        if qos_mode == 0:
+            qos = None
+        elif qos_mode == 1:
+            qos = tuple(float(value) for value in rng.uniform(0.0, 0.9, n))
+        else:
+            qos = 1.0
+        problem = Problem(
+            make_mix(n, seed=case),
+            C=C,
+            B=B,
+            objective=objective,
+            qos=qos,
+        )
+
+        expected, result = exact(problem), dp(problem)
+
+        assert result.score == pytest.approx(expected.score, rel=1e-10, abs=1e-12), (
+            f"score mismatch for random case {case}"
+        )
+        assert result.feasible is expected.feasible, (
+            f"feasibility mismatch for random case {case}"
+        )
+        if expected.feasible:
+            feasible_cases += 1
+        else:
+            infeasible_cases += 1
+
+    assert feasible_cases > 0
+    assert infeasible_cases > 0
 
 
 def test_single_app_gets_everything():
