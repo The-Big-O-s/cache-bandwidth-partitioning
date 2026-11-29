@@ -63,9 +63,6 @@ st.dataframe(
     width="stretch",
 )
 
-# ---------- Algorithm comparison (APP-2) ----------
-
-st.subheader("Algorithm comparison")
 st.subheader("Miss-rate curves")
 curves = pd.DataFrame({w.name: w.miss_curve(problem.C) for w in problem.workloads})
 curves.index.name = "cache units"

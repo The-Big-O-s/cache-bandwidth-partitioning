@@ -25,13 +25,14 @@ Algorithm = Callable[[Problem], Result]
 # algorithms are named differently.
 _OPTIONAL = (
     ("brute force", "cbp.algorithms.exact", "brute_force"),
+    ("dp", "cbp.algorithms.dp", "dp"),
 
 )
 
 BRUTE_FORCE_LABEL = "brute force"
 # Brute force tries every (cache, bandwidth) split, so it is only run when the
 # estimated number of allocations is small enough for an interactive app.
-BRUTE_FORCE_MAX_EVALUATIONS = 50_000
+BRUTE_FORCE_MAX_EVALUATIONS = 5_000  # ~1 ms each, so a few seconds at most
 
 def available_algorithms() -> dict[str, Algorithm]:
     """Equal split plus every optional algorithm that can be imported."""
