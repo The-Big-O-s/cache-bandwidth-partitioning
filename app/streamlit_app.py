@@ -60,9 +60,12 @@ st.dataframe(
         ]
     ),
     hide_index=True,
-    use_container_width=True,
+    width="stretch",
 )
 
+# ---------- Algorithm comparison (APP-2) ----------
+
+st.subheader("Algorithm comparison")
 st.subheader("Miss-rate curves")
 curves = pd.DataFrame({w.name: w.miss_curve(problem.C) for w in problem.workloads})
 curves.index.name = "cache units"
@@ -86,12 +89,12 @@ if saved is not None and saved[0] == problem:
         )
     if results:
         summary = summary_frame(results)
-        st.dataframe(summary, hide_index=True, use_container_width=True)
+        st.dataframe(summary, hide_index=True, width="stretch")
         st.bar_chart(summary.set_index("algorithm")["score"])
         if not summary["feasible"].all():
             st.warning("Algorithms marked feasible = False break the QoS requirement.")
         with st.expander("Allocation per app"):
-            st.dataframe(allocation_frame(problem, results), hide_index=True, use_container_width=True)
+            st.dataframe(allocation_frame(problem, results), hide_index=True, width="stretch")
     else:
         st.write("Pick at least one algorithm.")
 else:

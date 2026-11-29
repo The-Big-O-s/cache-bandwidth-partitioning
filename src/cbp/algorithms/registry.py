@@ -24,9 +24,8 @@ Algorithm = Callable[[Problem], Result]
 # (label, module, function). ADJUST the module/function names if the merged
 # algorithms are named differently.
 _OPTIONAL = (
-    ("brute force", "cbp.algorithms.brute_force", "brute_force"),
-    ("greedy", "cbp.algorithms.greedy", "greedy"),
-    ("dp", "cbp.algorithms.dp", "dp"),
+    ("brute force", "cbp.algorithms.exact", "brute_force"),
+
 )
 
 BRUTE_FORCE_LABEL = "brute force"

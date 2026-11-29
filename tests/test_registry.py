@@ -21,10 +21,10 @@ def test_optional_algorithm_is_discovered_when_it_exists(monkeypatch):
     import types
 
     _block_optional_modules(monkeypatch)
-    fake = types.ModuleType("cbp.algorithms.greedy")
-    fake.greedy = equal_split
-    monkeypatch.setitem(sys.modules, "cbp.algorithms.greedy", fake)
-    assert set(registry.available_algorithms()) == {"equal split", "greedy"}
+    fake = types.ModuleType("cbp.algorithms.exact")
+    fake.brute_force = equal_split
+    monkeypatch.setitem(sys.modules, "cbp.algorithms.exact", fake)
+    assert set(registry.available_algorithms()) == {"equal split", "brute force"}
 # ---------- brute force budget ----------
 def test_brute_force_evaluations_formula():
     # compositions of 6 into 3 parts >= 1: C(5, 2) = 10 for each resource
