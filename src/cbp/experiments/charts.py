@@ -14,13 +14,14 @@ import pandas as pd  # noqa: E402
 COLS = {
     "mix": "mix_id",          # identifies the mix (same value for every method)
     "method": "method",
-    "n": "n",                 # number of apps
+    "n": "n",       # number of apps
+    "score": "score",    # value of the problem's objective (what the gap uses)
     "total": "total",
     "feasible": "feasible",   # True if QoS is met
     "seconds": "seconds",
 }
-OPTIMUM = "dp"                                # reference for the gap
-HEURISTICS = ["greedy", "equal"]              # methods compared with the optimum
+OPTIMUM = "exact"                                # Result.algorithm of the exact optimum
+HEURISTICS = ["greedy", "equal_split"]               # Result.algorithm names compared with the optimum
 CHARACTERISTICS = ["cache_sensitivity", "memory_intensity", "nonlinearity"]  # MOD-4
 
 def load_results(path) -> pd.DataFrame:
@@ -32,9 +33,9 @@ def load_results(path) -> pd.DataFrame:
     return df
 
 def add_gap(df: pd.DataFrame) -> pd.DataFrame:
-    """gap = (optimum - heuristic) / optimum. NaN when the method breaks QoS
-    or when the mix has no feasible optimum (never averaged in)."""
-    m, me, t, f = COLS["mix"], COLS["method"], COLS["total"], COLS["feasible"]
+    """gap = (optimum - heuristic) / optimum, both on the objective score.
+    NaN when the method breaks QoS or when the mix has no feasible optimum."""
+    m, me, t, f = COLS["mix"], COLS["method"], COLS["score"], COLS["feasible"]
     opt = (
         df[(df[me] == OPTIMUM) & df[f]]
         .drop_duplicates(m)

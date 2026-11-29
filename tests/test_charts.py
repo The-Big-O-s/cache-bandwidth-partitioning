@@ -21,13 +21,24 @@ def _synthetic_csv(path, with_characteristics=True):
 
 def test_gap_is_computed_against_the_optimum():
     df = pd.DataFrame({
-        "mix_id": [1, 1, 1], "method": ["dp", "greedy", "equal"], "n": [3] * 3,
-        "total": [10.0, 8.0, 5.0], "feasible": [True] * 3, "seconds": [1.0] * 3,
+        "mix_id": [1, 1, 1], "method": ["exact", "greedy", "equal_split"], "n": [3] * 3,
+        "total": [10.0, 8.0, 5.0], "score": [10.0, 8.0, 5.0],
+        "feasible": [True] * 3, "seconds": [1.0] * 3,
     })
     g = charts.add_gap(df).set_index("method")["gap"]
-    assert g["dp"] == pytest.approx(0.0)
+    assert g["exact"] == pytest.approx(0.0)
     assert g["greedy"] == pytest.approx(0.2)
-    assert g["equal"] == pytest.approx(0.5)
+    assert g["equal_split"] == pytest.approx(0.5)
+
+def test_gap_uses_score_not_total():
+    # worst objective: total is large, score (slowest app) is small
+    df = pd.DataFrame({
+        "mix_id": [1, 1], "method": ["exact", "equal_split"], "n": [3, 3],
+        "total": [30.0, 9.0], "score": [0.5, 0.4], "feasible": [True, True], "seconds": [1.0, 1.0],
+    })
+    g = charts.add_gap(df).set_index("method")["gap"]
+    assert g["equal_split"] == pytest.approx(0.2)
+    assert (charts.add_gap(df)["gap"].dropna() >= 0).all()
 
 def test_infeasible_method_is_excluded_from_the_gap():
     df = pd.DataFrame({
