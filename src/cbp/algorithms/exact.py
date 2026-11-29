@@ -9,13 +9,13 @@ __all__ = ["exact", "exact_optimum", "brute_force", "solve"]
 
 
 def _allocations(budget: int, n: int) -> Iterator[tuple[int, ...]]:
+    """Yield every positive allocation that uses the full budget."""
     allocation = [1] * n
 
     def visit(index: int, remaining: int) -> Iterator[tuple[int, ...]]:
         if index == n - 1:
-            for units in range(1, remaining + 1):
-                allocation[index] = units
-                yield tuple(allocation)
+            allocation[index] = remaining
+            yield tuple(allocation)
             return
 
         apps_left = n - index - 1
