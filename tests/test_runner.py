@@ -2,6 +2,7 @@
 import csv
 import json
 
+import numpy as np
 import pytest
 
 from cbp.experiments.runner import (
@@ -159,6 +160,14 @@ def test_mixspec_from_dict_and_validation():
         MixSpec(seed=1.5, n=3, C=6, B=5)
     with pytest.raises(ValueError):
         MixSpec(seed=True, n=3, C=6, B=5)
+    assert MixSpec(seed=np.int64(3), n=3, C=6, B=5).seed == 3
+    # Invalid mixes fail when loaded, not halfway through a sweep.
+    with pytest.raises(ValueError):
+        MixSpec.from_dict({"seed": 3, "n": 5, "C": 3, "B": 5})  # C < n
+    with pytest.raises(ValueError):
+        MixSpec.from_dict({"seed": 3, "n": 3, "C": 6, "B": 5, "objective": "max"})
+    with pytest.raises(ValueError):
+        MixSpec.from_dict({"seed": 3, "n": 3, "C": 6, "B": 5, "params": {"nope": 1}})
 
 
 # ---------- CSV and command line ----------

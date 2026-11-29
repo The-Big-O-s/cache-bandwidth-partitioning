@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import numbers
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from math import comb
@@ -87,8 +88,11 @@ class MixSpec:
     mix_id: str = ""
 
     def __post_init__(self) -> None:
-        if isinstance(self.seed, bool) or not isinstance(self.seed, int):
+        if isinstance(self.seed, bool) or not isinstance(self.seed, numbers.Integral):
             raise ValueError(f"seed must be an integer, got {self.seed!r}")
+        object.__setattr__(self, "seed", int(self.seed))
+        # Fail on a bad mix now, not halfway through a sweep.
+        self.problem()
 
     def problem(self) -> Problem:
         workloads = make_mix(self.n, seed=self.seed, kinds=self.kinds)
@@ -109,7 +113,10 @@ class MixSpec:
             raise ValueError(f"mix is missing keys: {sorted(missing)}")
         values = dict(data)
         if "params" in values:
-            values["params"] = PerfParams(**values["params"])
+            try:
+                values["params"] = PerfParams(**values["params"])
+            except TypeError as e:
+                raise ValueError(f"invalid params: {e}") from None
         return cls(**values)
 
 
