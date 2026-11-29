@@ -1,21 +1,4 @@
-"""MOD-4: characterization metrics.
 
-Three numbers that describe how a workload behaves, computed from its miss
-curve and stored in a small immutable record next to the workload's identity
-(name and kind). This module only READS a Workload: it does not change
-workload.py, PROFILES or perf(), which stay frozen for MOD-5.
-
-Metrics (all evaluated up to a reference cache size c_ref):
-
-* cache_sensitivity: how much of the miss rate the cache can remove,
-      miss(0) - miss(c_ref) = 1 - miss(c_ref)            (0 = useless, 1 = all)
-* memory_intensity: memory accesses per thousand instructions (the workload's
-      own mem_intensity). A high value means more pressure on memory.
-* nonlinearity: how far the miss curve is from a straight line between its two
-      ends, as the mean absolute gap in miss-rate units (0 = a straight line;
-      always <= 0.5 for a curve that only goes down). A cliff or a sharp early
-      drop scores high; a gentle slope scores low.
-"""
 from __future__ import annotations
 
 import numbers
@@ -34,7 +17,7 @@ __all__ = [
     "characterize_mix",
 ]
 
-# Same cache scale the profile ranges in workload.py were designed for.
+
 DEFAULT_C_REF = 64
 
 
@@ -48,7 +31,7 @@ def _check_c_ref(c_ref) -> int:
     return c_ref
 
 
-# The three metrics of one workload, plus who it belongs to.
+
 @dataclass(frozen=True)
 class Characterization:
     name: str                # workload name, e.g. "app0-cliff"
