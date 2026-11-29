@@ -1,5 +1,5 @@
-"""APP-1: Streamlit base. Build a problem (workload mix, C, B, QoS) and look at
-its miss-rate curves.
+"""Streamlit app: build a problem (workload mix, C, B, QoS), look at its
+miss-rate curves and compare the partitioning algorithms (APP-1 + APP-2).
 Run from the repo root:  streamlit run app/streamlit_app.py
 """
 from __future__ import annotations
@@ -11,6 +11,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
+
+from cbp.algorithms.registry import (  # noqa: E402
+    BRUTE_FORCE_MAX_EVALUATIONS,
+    allocation_frame,
+    available_algorithms,
+    run_all,
+    summary_frame,
+)
 
 from cbp.model.problem import Problem  # noqa: E402
 from cbp.model.workload import KINDS, make_mix  # noqa: E402
@@ -52,7 +60,7 @@ st.dataframe(
         ]
     ),
     hide_index=True,
-    use_container_width=True,
+    width="stretch",
 )
 
 st.subheader("Miss-rate curves")
@@ -60,7 +68,36 @@ curves = pd.DataFrame({w.name: w.miss_curve(problem.C) for w in problem.workload
 curves.index.name = "cache units"
 st.line_chart(curves)
 
+st.subheader("Algorithm comparison")
+algorithms = available_algorithms()
+chosen = st.multiselect("Algorithms", list(algorithms), default=list(algorithms))
+
+if st.button("Run comparison"):
+    results, skipped = run_all(problem, algorithms, chosen)
+    st.session_state["comparison"] = (problem, results, skipped)
+
+saved = st.session_state.get("comparison")
+if saved is not None and saved[0] == problem:
+    _, results, skipped = saved
+    if skipped:
+        st.info(
+            f"Skipped {', '.join(skipped)}: more than {BRUTE_FORCE_MAX_EVALUATIONS:,} "
+            "allocations to try at this size. Use fewer apps or smaller C and B."
+        )
+    if results:
+        summary = summary_frame(results)
+        st.dataframe(summary, hide_index=True, width="stretch")
+        st.bar_chart(summary.set_index("algorithm")["score"])
+        if not summary["feasible"].all():
+            st.warning("Algorithms marked feasible = False break the QoS requirement.")
+        with st.expander("Allocation per app"):
+            st.dataframe(allocation_frame(problem, results), hide_index=True, width="stretch")
+    else:
+        st.write("Pick at least one algorithm.")
+else:
+    st.caption("Press 'Run comparison' to run the selected algorithms on this problem.")
+
 st.caption(
     f"Problem: n = {problem.n}, C = {problem.C} cache units, B = {problem.B} bandwidth units, "
-    f"QoS >= {qos:.2f} per app. Algorithm results (equal split, greedy, DP) will be added here later."
+    f"QoS >= {qos:.2f} per app."
 )
