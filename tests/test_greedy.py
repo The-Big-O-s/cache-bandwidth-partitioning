@@ -1,6 +1,6 @@
 import pytest
 
-from cbp.algorithms import greedy, greedy_marginal_utility
+from cbp.algorithms import dp, greedy, greedy_marginal_utility
 from cbp.model.problem import Problem
 from cbp.model.workload import make_mix
 
@@ -43,6 +43,26 @@ def test_reports_impossible_qos():
     assert result.feasible is False
     assert sum(result.cache) == problem.C
     assert sum(result.bandwidth) == problem.B
+
+
+def test_meets_qos_when_it_is_reachable():
+    # Maximizing the objective alone leaves an app below QoS on this mix;
+    # the QoS phase must bring it up first.
+    problem = _problem(n=3, seed=30, C=22, B=18, qos=0.3)
+    result = greedy(problem)
+
+    assert dp(problem).feasible
+    assert result.feasible is True
+
+
+@pytest.mark.parametrize("objective", ["sum", "worst"])
+@pytest.mark.parametrize("seed", range(3))
+def test_never_above_dp(objective, seed):
+    problem = _problem(n=4, seed=seed, C=12, B=12, qos=0.3, objective=objective)
+    result, optimum = greedy(problem), dp(problem)
+
+    if result.feasible:
+        assert result.score <= optimum.score + 1e-9
 
 
 def test_single_app_gets_everything():

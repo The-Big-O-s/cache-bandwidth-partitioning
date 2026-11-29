@@ -1,9 +1,8 @@
-"""ALG-4: greedy marginal-utility heuristic."""
 from __future__ import annotations
 
 from time import perf_counter
 
-from cbp.model.performance import perf
+from cbp.model.performance import _TOL, max_perf, perf
 from cbp.model.problem import Problem, Result
 
 __all__ = [
@@ -12,80 +11,77 @@ __all__ = [
     "greedy_allocation",
 ]
 
+_RESOURCES = ("cache", "bandwidth")
 
-def _score(perfs: tuple[float, ...], objective: str) -> float:
+
+def _score(perfs: list[float], objective: str) -> float:
     return sum(perfs) if objective == "sum" else min(perfs)
 
 
 def _greedy_allocation(
     problem: Problem,
 ) -> tuple[tuple[int, ...], tuple[int, ...], int]:
-    """Allocate both budgets one unit at a time using marginal objective gain."""
-    cache = [1] * problem.n
-    bandwidth = [1] * problem.n
-
-    remaining_cache = problem.C - problem.n
-    remaining_bandwidth = problem.B - problem.n
-
-    current_perfs = tuple(
-        perf(workload, cache[i], bandwidth[i], problem.params)
-        for i, workload in enumerate(problem.workloads)
-    )
+    """Allocate both budgets one unit at a time (QoS phase, then objective phase)."""
+    n = problem.n
+    units = {"cache": [1] * n, "bandwidth": [1] * n}
+    remaining = {"cache": problem.C - n, "bandwidth": problem.B - n}
+    best = [max_perf(w, problem.params) for w in problem.workloads]
+    qos = problem.qos if problem.qos is not None else (0.0,) * n
     evaluated = 0
 
-    while remaining_cache or remaining_bandwidth:
-        current_score = _score(current_perfs, problem.objective)
-        best_gain = float("-inf")
-        best_app = -1
-        best_resource: str | None = None
+    def perf_of(i: int, extra: str | None = None) -> float:
+        c = units["cache"][i] + (extra == "cache")
+        b = units["bandwidth"][i] + (extra == "bandwidth")
+        return perf(problem.workloads[i], c, b, problem.params)
 
-        for i, workload in enumerate(problem.workloads):
-            if remaining_cache:
-                evaluated += 1
-                candidate_perfs = list(current_perfs)
-                candidate_perfs[i] = perf(
-                    workload,
-                    cache[i] + 1,
-                    bandwidth[i],
-                    problem.params,
-                )
-                gain = _score(tuple(candidate_perfs), problem.objective) - current_score
-                if gain > best_gain:
-                    best_gain = gain
-                    best_app = i
-                    best_resource = "cache"
+    perfs = [perf_of(i) for i in range(n)]
 
-            if remaining_bandwidth:
-                evaluated += 1
-                candidate_perfs = list(current_perfs)
-                candidate_perfs[i] = perf(
-                    workload,
-                    cache[i],
-                    bandwidth[i] + 1,
-                    problem.params,
-                )
-                gain = _score(tuple(candidate_perfs), problem.objective) - current_score
-                if gain > best_gain:
-                    best_gain = gain
-                    best_app = i
-                    best_resource = "bandwidth"
+    def below_qos(i: int) -> bool:
+        # Same rule as evaluate(): normalized perf >= threshold - tolerance.
+        return perfs[i] / best[i] < qos[i] - _TOL
 
-        if best_app < 0 or best_resource is None:
+    def give(i: int, resource: str) -> None:
+        units[resource][i] += 1
+        remaining[resource] -= 1
+        perfs[i] = perf_of(i)
+
+    # Phase 1: bring every app up to its QoS.
+    while any(remaining.values()):
+        lacking = [i for i in range(n) if below_qos(i)]
+        if not lacking:
             break
+        best_gain, choice = 0.0, None
+        for i in lacking:
+            for resource in _RESOURCES:
+                if not remaining[resource]:
+                    continue
+                evaluated += 1
+                # Progress toward the threshold (capped at it).
+                after = min(perf_of(i, resource) / best[i], qos[i])
+                gain = after - perfs[i] / best[i]
+                if gain > best_gain:
+                    best_gain, choice = gain, (i, resource)
+        if choice is None:  # no unit helps any lacking app: QoS is out of reach
+            break
+        give(*choice)
 
-        if best_resource == "cache":
-            cache[best_app] += 1
-            remaining_cache -= 1
-        else:
-            bandwidth[best_app] += 1
-            remaining_bandwidth -= 1
+    # Phase 2: spend what is left on the largest gain in the objective.
+    while any(remaining.values()):
+        current = _score(perfs, problem.objective)
+        best_gain, choice = float("-inf"), None
+        for i in range(n):
+            for resource in _RESOURCES:
+                if not remaining[resource]:
+                    continue
+                evaluated += 1
+                candidate = perfs.copy()
+                candidate[i] = perf_of(i, resource)
+                gain = _score(candidate, problem.objective) - current
+                if gain > best_gain:  # ties: first app, cache before bandwidth
+                    best_gain, choice = gain, (i, resource)
+        give(*choice)
 
-        current_perfs = tuple(
-            perf(workload, cache[i], bandwidth[i], problem.params)
-            for i, workload in enumerate(problem.workloads)
-        )
-
-    return tuple(cache), tuple(bandwidth), evaluated
+    return tuple(units["cache"]), tuple(units["bandwidth"]), evaluated
 
 
 def greedy_allocation(problem: Problem) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -95,23 +91,14 @@ def greedy_allocation(problem: Problem) -> tuple[tuple[int, ...], tuple[int, ...
 
 
 def greedy(problem: Problem) -> Result:
-    """Return the marginal-utility greedy allocation.
-
-    The final allocation is scored normally.  Therefore ``Result.feasible`` is
-    False, rather than raising an exception, when the greedy result cannot meet
-    one or more QoS thresholds.
-    """
+    """Return the marginal-utility greedy allocation."""
     start = perf_counter()
     cache, bandwidth, evaluated = _greedy_allocation(problem)
-    ev = problem.evaluate(cache, bandwidth)
-    return Result(
-        allocation=tuple(zip(cache, bandwidth)),
-        total=ev.total,
-        perfs=tuple(float(value) for value in ev.per_app),
-        feasible=ev.qos_met,
+    return problem.result(
+        cache,
+        bandwidth,
         evaluated=evaluated,
         seconds=perf_counter() - start,
-        score=ev.score,
         algorithm="greedy",
     )
 
