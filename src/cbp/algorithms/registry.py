@@ -26,7 +26,7 @@ Algorithm = Callable[[Problem], Result]
 _OPTIONAL = (
     ("brute force", "cbp.algorithms.exact", "brute_force"),
     ("dp", "cbp.algorithms.dp", "dp"),
-
+    ("greedy", "cbp.algorithms.greedy", "greedy"),
 )
 
 BRUTE_FORCE_LABEL = "brute force"
