@@ -1,9 +1,3 @@
-"""EXP-7: charts module. One script builds every figure from the results CSV.
-Usage:  python -m cbp.experiments.charts data/results.csv figures/
-
-Loading and the gap come from cbp.experiments.metrics (EXP-2), so there is a
-single definition of both. Only rows of methods that ran (status "ok") are drawn.
-"""
 from __future__ import annotations
 
 import sys
@@ -16,6 +10,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from cbp.experiments import metrics  # noqa: E402
+from cbp.model.characterization import METRICS  # noqa: E402
 
 # Column names of the EXP-1 CSV live only here.
 COLS = {
@@ -28,7 +23,7 @@ COLS = {
     "seconds": "seconds",
 }
 HEURISTICS = ["greedy", "equal_split"]               # algorithm names compared with the optimum
-CHARACTERISTICS = ["cache_sensitivity", "memory_intensity", "nonlinearity"]  # MOD-4
+CHARACTERISTICS = list(METRICS)  # MOD-4 per-mix means, written by the runner
 
 
 def only_ran(df: pd.DataFrame) -> pd.DataFrame:

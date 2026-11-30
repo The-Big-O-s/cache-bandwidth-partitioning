@@ -1,23 +1,3 @@
-"""EXP-1: experiment runner to CSV.
-
-One command runs every method over a list of mixes and writes one CSV row per
-(mix, method):
-
-    python -m cbp.experiments.runner --mixes mixes.json --out data/results.csv
-
-A "mix" is a MixSpec: the seed that generates the workloads, how many apps,
-the cache/bandwidth budgets (C, B), the QoS, the objective and the model
-parameters. The same MixSpec always gives the same Problem, so a CSV row can be
-reproduced from its columns:
-
-    make_mix(n, seed=seed, kinds=<kinds_spec>)   # kinds_spec "random" -> None
-
-Columns: see CSV_COLUMNS. `score` is the value of the objective (what the
-algorithms maximize); `total` is the sum of per-app performance; `feasible` says
-whether every app met its QoS; `seconds` is the algorithm's own running time.
-A method that was not run (exact is skipped when the problem is too big) still
-gets a row, with status "skipped" and empty result columns.
-"""
 from __future__ import annotations
 
 import argparse
@@ -31,6 +11,7 @@ from pathlib import Path
 
 from cbp.algorithms import dp, exact, greedy
 from cbp.algorithms.equal_split import equal_split
+from cbp.model.characterization import METRICS, mix_features
 from cbp.model.performance import DEFAULT_PARAMS, PerfParams
 from cbp.model.problem import Problem, Result
 from cbp.model.workload import make_mix
@@ -39,6 +20,7 @@ __all__ = [
     "ALGORITHMS",
     "CSV_COLUMNS",
     "DEFAULT_EXACT_LIMIT",
+    "FEATURE_COLUMNS",
     "MixSpec",
     "default_mixes",
     "exact_evaluations",
@@ -64,9 +46,15 @@ EXACT_LABEL = "exact"
 # it is skipped instead of running for minutes.
 DEFAULT_EXACT_LIMIT = 20_000
 
+# MOD-4 metrics of the mix (c_ref = C): the mean over its apps under the metric's
+# own name, and the most extreme app under "<metric>_max" (one cliff app can be
+# enough to fool greedy). EXP-6 relates the gap to these columns.
+FEATURE_COLUMNS: tuple[str, ...] = (*METRICS, *(f"{m}_max" for m in METRICS))
+
 CSV_COLUMNS: tuple[str, ...] = (
     "mix_id", "seed", "n", "kinds_spec", "kinds", "C", "B", "qos", "objective",
     "miss_penalty", "bytes_per_miss", "bw_unit",
+    *FEATURE_COLUMNS,
     "algorithm", "status", "score", "total", "feasible", "evaluated", "seconds",
     "cache", "bandwidth",
 )
@@ -159,6 +147,11 @@ def run_mix(
         "miss_penalty": problem.params.miss_penalty,
         "bytes_per_miss": problem.params.bytes_per_miss,
         "bw_unit": problem.params.bw_unit,
+        **mix_features(problem.workloads, c_ref=problem.C, how="mean"),
+        **{
+            f"{m}_max": v
+            for m, v in mix_features(problem.workloads, c_ref=problem.C, how="max").items()
+        },
     }
     rows = []
     for name, algorithm in algorithms.items():
