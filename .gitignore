@@ -2,7 +2,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 *.egg-info/
-data/*.csv
 data/*.config.json
 data/manifest.json
 figures/
