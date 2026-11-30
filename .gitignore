@@ -4,3 +4,5 @@ __pycache__/
 *.egg-info/
 data/*.csv
 data/*.config.json
+data/manifest.json
+figures/
