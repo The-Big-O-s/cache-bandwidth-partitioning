@@ -11,10 +11,18 @@ from cbp.experiments.sweeps import (
     mix_id,
     mix_kinds,
     sweep_points,
+    to_mix_spec,
 )
+from cbp.model.workload import KINDS
 
 
 # ---------- mix composition ----------
+
+def test_every_mix_group_uses_only_known_kinds():
+    for dominant, minority in MIX_GROUPS.values():
+        for kind in (*dominant, *minority):
+            assert kind in KINDS
+
 
 @pytest.mark.parametrize("n", range(1, 7))
 @pytest.mark.parametrize("mix", list(MIX_GROUPS))
@@ -24,7 +32,7 @@ def test_named_mixes_have_exactly_n_apps(n, mix):
 
 @pytest.mark.parametrize("n", range(3, 9))
 @pytest.mark.parametrize("mix", list(MIX_GROUPS))
-def test_dominant_group_is_a_strict_majority_for_odd_and_even_n(n, mix):
+def test_dominant_group_is_a_strict_majority_for_n_at_least_3(n, mix):
     dominant, _ = MIX_GROUPS[mix]
     kinds = mix_kinds(mix, n)
     in_dominant = sum(k in dominant for k in kinds)
@@ -40,8 +48,9 @@ def test_both_groups_are_present(n, mix):
     assert any(k in minority for k in kinds)
 
 
-def test_cache_sensitive_mix_has_cliff_and_diminishing_not_streaming_majority():
+def test_cache_sensitive_mix_has_cliff_and_diminishing_and_a_streaming_minority():
     kinds = mix_kinds("cache_sensitive", 4)
+    assert "cliff" in kinds
     assert "diminishing" in kinds
     assert kinds.count("streaming") == 1
 
@@ -89,6 +98,13 @@ def test_invalid_sweep_point_fails_on_creation(kwargs):
     base.update(kwargs)
     with pytest.raises(ValueError):
         SweepPoint(**base)
+
+
+def test_numpy_integers_are_accepted():
+    np = pytest.importorskip("numpy")
+    point = SweepPoint(n=np.int64(3), seed=np.int32(2), contention="low", qos=None, mix="random")
+    assert point.n == 3 and isinstance(point.n, int)
+    assert point.seed == 2 and isinstance(point.seed, int)
 
 
 # ---------- problems and budgets ----------
@@ -139,7 +155,7 @@ def test_generator_seeds_are_not_exhausted_between_n_values():
 def test_mix_id_encodes_the_point():
     point = SweepPoint(n=3, seed=7, contention="low", qos=0.3, mix="cache_sensitive", objective="worst")
     identifier = mix_id(point)
-    for part in ("low", "cache_sensitive", "0.30", "worst", "n3", "s7"):
+    for part in ("low", "cache_sensitive", "0.3", "worst", "n3", "s7"):
         assert part in identifier
 
 
@@ -149,13 +165,14 @@ def test_mix_ids_are_unique_across_a_sweep():
     assert len(set(ids)) == len(ids)
 
 
-def test_to_mix_spec_matches_build_problem_budgets():
-    pytest.importorskip("cbp.experiments.runner")
-    from cbp.experiments.sweeps import to_mix_spec
+def test_mix_id_does_not_round_close_qos_values_together():
+    a = SweepPoint(n=3, seed=0, contention="low", qos=0.333, mix="random")
+    b = SweepPoint(n=3, seed=0, contention="low", qos=0.334, mix="random")
+    assert mix_id(a) != mix_id(b)
 
+
+def test_to_mix_spec_reproduces_the_problem_exactly():
     point = SweepPoint(n=3, seed=2, contention="medium", qos=0.5, mix="cache_sensitive")
     spec = to_mix_spec(point)
-    problem = build_problem(point)
-    assert spec.C == problem.C
-    assert spec.B == problem.B
     assert spec.mix_id == mix_id(point)
+    assert spec.problem() == build_problem(point)

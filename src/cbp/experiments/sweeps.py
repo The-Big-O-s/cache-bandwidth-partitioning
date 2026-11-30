@@ -1,5 +1,4 @@
 """EXP-4: sweep definitions shared by the experiments.
-
 A sweep point is one configuration to run: how many apps, how scarce the
 resources are (contention), the QoS requirement and the mix of program types.
 This module only describes the points; running them is EXP-1's job.
@@ -8,11 +7,13 @@ from __future__ import annotations
 
 import itertools
 import math
+import numbers
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
+from cbp.experiments.runner import MixSpec
 from cbp.model.problem import Problem
-from cbp.model.workload import KINDS, make_mix
+from cbp.model.workload import make_mix
 
 __all__ = [
     "CONTENTION",
@@ -52,9 +53,9 @@ DOMINANT_SHARE = 0.75
 
 
 def _check_int(value, name: str, minimum: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < minimum:
         raise ValueError(f"{name} must be an integer >= {minimum}, got {value!r}")
-    return value
+    return int(value)
 
 
 @dataclass(frozen=True)
@@ -121,18 +122,15 @@ def build_problem(point: SweepPoint) -> Problem:
 
 def mix_id(point: SweepPoint) -> str:
     """Identifier that encodes the whole point, so every CSV row can be traced to it."""
-    qos = "none" if point.qos is None else f"{point.qos:.2f}"
+    qos = "none" if point.qos is None else f"{point.qos:g}"
     return (
         f"{point.contention}-{point.mix}-qos{qos}-{point.objective}"
         f"-n{point.n}-s{point.seed}"
     )
 
 
-def to_mix_spec(point: SweepPoint):
+def to_mix_spec(point: SweepPoint) -> MixSpec:
     """Convert a sweep point into the MixSpec that EXP-1's runner consumes."""
-    # ADJUST: import path and field names must match MixSpec in the EXP-1 runner.
-    from cbp.experiments.runner import MixSpec
-
     C, B = budgets(point)
     return MixSpec(
         mix_id=mix_id(point),
