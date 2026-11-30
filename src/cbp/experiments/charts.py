@@ -13,7 +13,7 @@ import pandas as pd  # noqa: E402
 # ADJUST to the real EXP-1 CSV: column names live only here.
 COLS = {
     "mix": "mix_id",          # identifies the mix (same value for every method)
-    "method": "method",
+    "method": "algorithm",
     "n": "n",       # number of apps
     "score": "score",    # value of the problem's objective (what the gap uses)
     "total": "total",
