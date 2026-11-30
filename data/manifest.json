@@ -1,0 +1,50 @@
+{
+  "sweep": "full",
+  "csv": "results.csv",
+  "content_sha256": "0d0e064df0f8404789b4d76ae6ae0ecf3fe0dc90baffc4120b0e4385b8ce871f",
+  "config": {
+    "sweep": "full",
+    "points": 1620,
+    "n_values": [
+      2,
+      3,
+      4
+    ],
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "contention": [
+      "high",
+      "low",
+      "medium"
+    ],
+    "qos_levels": [
+      null,
+      0.3,
+      0.5
+    ],
+    "mixes": [
+      "cache_sensitive",
+      "random",
+      "streaming_heavy"
+    ],
+    "objectives": [
+      "sum",
+      "worst"
+    ]
+  },
+  "figures": [
+    "feasibility.png",
+    "gap_distribution.png",
+    "runtime.png"
+  ]
+}
