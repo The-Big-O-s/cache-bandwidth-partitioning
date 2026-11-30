@@ -14,10 +14,6 @@ from collections.abc import Iterable, Sequence
 
 from cbp.experiments.runner import run_mix, write_csv
 from cbp.experiments.sweeps import (
-    CONTENTION,
-    MIXES,
-    OBJECTIVES,
-    QOS_LEVELS,
     SweepPoint,
     sweep_points,
     to_mix_spec,
@@ -31,7 +27,7 @@ QUICK_SWEEP = dict(n_values=(2,), seeds=(0,))
 PROGRESS_EVERY = 25
 
 
-def run_full(points: Iterable[SweepPoint] | None = None, progress: bool = True) -> list[dict]:
+def run_full(points: Iterable[SweepPoint] | None = None, progress: bool = False) -> list[dict]:
     """Run every point through the EXP-1 runner and return all rows.
 
     Rows the runner marks "skipped" are kept. Consumers filter on "status".
@@ -44,20 +40,18 @@ def run_full(points: Iterable[SweepPoint] | None = None, progress: bool = True) 
             print(f"[full_run] {i}/{len(points)} points", file=sys.stderr, flush=True)
     return rows
 
-
 def config_record(points: Sequence[SweepPoint], sweep: str) -> dict:
-    """Provenance: the levels this run used, written next to the CSV."""
+    """Provenance: the levels actually present in these points, written next to the CSV."""
     return {
         "sweep": sweep,
         "points": len(points),
         "n_values": sorted({p.n for p in points}),
         "seeds": sorted({p.seed for p in points}),
-        "contention": CONTENTION,
-        "qos_levels": list(QOS_LEVELS),
-        "mixes": list(MIXES),
-        "objectives": list(OBJECTIVES),
+        "contention": sorted({p.contention for p in points}),
+        "qos_levels": sorted({p.qos for p in points}, key=lambda q: (q is not None, q or 0.0)),
+        "mixes": sorted({p.mix for p in points}),
+        "objectives": sorted({p.objective for p in points}),
     }
-
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the full experiment sweep.")

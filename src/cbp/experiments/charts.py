@@ -1,6 +1,7 @@
 """EXP-7: charts module. One script builds every figure from the results CSV.
 Usage:  python -m cbp.experiments.charts data/results.csv figures/
 """
+
 from __future__ import annotations
 import sys
 from pathlib import Path
@@ -9,6 +10,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+
+from cbp.experiments.metrics import _parse_feasible as parse_feasible  # noqa: E402
 
 # ADJUST to the real EXP-1 CSV: column names live only here.
 COLS = {
@@ -33,12 +36,21 @@ def optimum_method(df: pd.DataFrame) -> str:
     raise ValueError(f"No optimum method in CSV; expected one of {OPTIMUM_ORDER}")
 
 def load_results(path) -> pd.DataFrame:
+    """Read the CSV and keep only rows that actually ran (status == "ok").
+
+    Skipped rows have an empty `feasible`, which must not become True.
+    """
     df = pd.read_csv(path)
-    missing = [c for c in COLS.values() if c not in df.columns]
+    required = [*COLS.values(), "status"]
+    missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"Missing columns in CSV: {missing}")
-    df[COLS["feasible"]] = df[COLS["feasible"]].astype(bool)
-    return df
+    df = df[df["status"] == "ok"].copy()
+    feasible = parse_feasible(df[COLS["feasible"]])
+    if feasible.isna().any():
+        raise ValueError("Rows with status 'ok' must have a feasible value")
+    df[COLS["feasible"]] = feasible.astype(bool)
+    return df.reset_index(drop=True)
 
 def add_gap(df: pd.DataFrame) -> pd.DataFrame:
     """gap = (optimum - heuristic) / optimum, both on the objective score.

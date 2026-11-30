@@ -18,7 +18,7 @@ def _synthetic_csv(path, with_characteristics=True):
                                      ("equal_split", 0.8, 1e-5)]:
             value = opt * factor
             rows.append({**base, "algorithm": method, "total": value, "score": value,
-                         "feasible": True, "seconds": secs})
+                         "feasible": True, "seconds": secs, "status": "ok"})
     pd.DataFrame(rows).to_csv(path, index=False)
 
 def test_gap_is_computed_against_the_optimum():
@@ -93,3 +93,17 @@ def test_optimum_prefers_dp_and_falls_back_to_exact():
     only_exact = pd.DataFrame({"algorithm": ["exact", "greedy"]})
     assert charts.optimum_method(with_dp) == "dp"
     assert charts.optimum_method(only_exact) == "exact"
+    
+def test_skipped_exact_is_not_a_feasible_point_in_feasibility_chart(tmp_path):
+    csv = tmp_path / "results.csv"
+    pd.DataFrame([
+        {"mix_id": 1, "algorithm": "dp", "n": 4, "score": 1.0, "total": 1.0,
+         "feasible": True, "seconds": 0.1, "status": "ok"},
+        {"mix_id": 1, "algorithm": "exact", "n": 4, "score": None, "total": None,
+         "feasible": None, "seconds": None, "status": "skipped"},
+    ]).to_csv(csv, index=False)
+    df = charts.load_results(csv)
+    rate = df.groupby("algorithm")["feasible"].mean()
+    assert "exact" not in rate.index
+    path = charts.plot_feasibility(df, tmp_path)
+    assert path.exists()
