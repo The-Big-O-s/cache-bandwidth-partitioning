@@ -1,8 +1,9 @@
 """APP-5: results view from the experiment CSV.
 
 Final charts and tables, filterable by scenario. Reads data/results.csv (the
-output of `python -m cbp.experiments.runner`) or an uploaded CSV, and reuses the
-figures from cbp.experiments.charts (EXP-7).
+output of `python -m cbp.experiments.runner`) or an uploaded CSV. Loading, the
+gap and the per-method summary come from cbp.experiments.metrics (EXP-2); the
+figures come from cbp.experiments.charts (EXP-7).
 
 Lives in app/pages/ so Streamlit adds it next to streamlit_app.py as a page.
 """
@@ -19,58 +20,9 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from cbp.experiments import charts  # noqa: E402
+from cbp.experiments import charts, metrics  # noqa: E402
 
 DEFAULT_CSV = ROOT / "data" / "results.csv"
-TEXT_COLUMNS = {
-    c: str for c in ("mix_id", "kinds_spec", "kinds", "qos", "cache", "bandwidth", "objective", "status")
-}
-NUMERIC_COLUMNS = ("n", "C", "B", "score", "total", "evaluated", "seconds")
-
-st.set_page_config(page_title="Results", layout="wide")
-st.title("Experiment results")
-
-
-def load(source) -> pd.DataFrame:
-    # keep_default_na=False: empty cells stay "" (skipped rows, no-QoS mixes).
-    return pd.read_csv(source, dtype=TEXT_COLUMNS, keep_default_na=False)
-
-
-def prepare(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return (rows that ran, rows that were skipped). Gap is computed on the full set."""
-    skipped = raw[raw["status"] != "ok"].copy()
-    df = raw[raw["status"] == "ok"].copy()
-    for col in NUMERIC_COLUMNS:
-        df[col] = pd.to_numeric(df[col])
-    df["feasible"] = df["feasible"].astype(str).str.lower().eq("true")
-    df["qos"] = df["qos"].replace("", "none")
-    df = charts.add_gap(df)
-    return df, skipped
-
-
-# ---------- Data source ----------
-uploaded = st.sidebar.file_uploader("Results CSV (optional)", type="csv")
-if uploaded is not None:
-    raw = load(uploaded)
-elif DEFAULT_CSV.exists():
-    raw = load(DEFAULT_CSV)
-    st.sidebar.caption(f"Using {DEFAULT_CSV.relative_to(ROOT)}")
-else:
-    st.info(
-        "No results yet. Run `python -m cbp.experiments.runner --out data/results.csv` "
-        "or upload a CSV in the sidebar."
-    )
-    st.stop()
-
-required = {"mix_id", "algorithm", "status", "score", "feasible", "seconds", "n", "C", "B", "qos"}
-if required - set(raw.columns):
-    st.error(f"The CSV is missing columns: {sorted(required - set(raw.columns))}")
-    st.stop()
-
-df, skipped = prepare(raw)
-
-# ---------- Scenario filters ----------
-st.sidebar.header("Scenario")
 FILTERS = (
     ("mix_id", "Mix"),
     ("n", "Apps (n)"),
@@ -80,77 +32,119 @@ FILTERS = (
     ("objective", "Objective"),
     ("kinds_spec", "Profile mix"),
 )
+
+st.set_page_config(page_title="Results", layout="wide")
+st.title("Experiment results")
+
+
+def load(source) -> pd.DataFrame:
+    """Every CSV row (skipped ones too) with its gap and outcome."""
+    df = metrics.add_gap(metrics.load_results(source))
+    if "qos" in df.columns:  # no QoS is an empty cell in the CSV
+        df["qos"] = df["qos"].fillna("").astype(str).replace("", "none")
+    return df
+
+
+@st.cache_data(show_spinner="Drawing charts...")
+def render_figures(frame: pd.DataFrame) -> dict[str, bytes]:
+    """Figures from charts.py as PNG bytes, cached per filtered table."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        figures = {
+            "Gap distribution": charts.plot_gap_distribution(frame, out),
+            "Runtime vs n": charts.plot_runtime(frame, out),
+            "QoS feasibility": charts.plot_feasibility(frame, out),
+        }
+        for path in charts.plot_gap_vs_characteristic(frame, out):
+            figures[path.stem.replace("_", " ").capitalize()] = path
+        return {name: path.read_bytes() for name, path in figures.items()}
+
+
+# ---------- Data source ----------
+uploaded = st.sidebar.file_uploader("Results CSV (optional)", type="csv")
+if uploaded is not None:
+    source = uploaded
+elif DEFAULT_CSV.exists():
+    source = DEFAULT_CSV
+    st.sidebar.caption(f"Using {DEFAULT_CSV.relative_to(ROOT)}")
+else:
+    st.info(
+        "No results yet. Run `python -m cbp.experiments.runner --out data/results.csv` "
+        "or upload a CSV in the sidebar."
+    )
+    st.stop()
+
+try:
+    df = load(source)
+except ValueError as error:
+    st.error(f"Could not read the CSV: {error}")
+    st.stop()
+
+missing = [c for c in charts.COLS.values() if c not in df.columns]
+if missing:
+    st.error(f"The CSV is missing columns: {missing}")
+    st.stop()
+
+# ---------- Scenario filters ----------
+st.sidebar.header("Scenario")
 mask = pd.Series(True, index=df.index)
-skipped_mask = pd.Series(True, index=skipped.index)
 for col, label in FILTERS:
     if col not in df.columns:
         continue
     options = sorted(df[col].unique(), key=str)
     chosen = st.sidebar.multiselect(label, options, default=options)
     mask &= df[col].isin(chosen)
-    if col in skipped.columns:
-        skipped_mask &= skipped[col].astype(str).isin([str(c) for c in chosen]) | (col == "qos")
 
 view = df[mask]
 if view.empty:
     st.warning("No rows match these filters.")
     st.stop()
 
+ran = charts.only_ran(view)
+skipped = view[view["status"] != "ok"]
+
 # ---------- Headline numbers ----------
 c1, c2, c3 = st.columns(3)
 c1.metric("Mixes", view["mix_id"].nunique())
-c2.metric("Rows", len(view))
-c3.metric("Skipped (brute force too big)", len(skipped[skipped_mask]))
+c2.metric("Rows that ran", len(ran))
+c3.metric("Skipped (brute force too big)", len(skipped))
+
+if ran.empty:
+    st.warning("Every selected row was skipped, so there is nothing to show.")
+    st.stop()
 
 # ---------- Tables ----------
 st.subheader("Summary by algorithm")
-summary = (
-    view.groupby("algorithm")
-    .agg(
-        mixes=("mix_id", "nunique"),
-        mean_score=("score", "mean"),
-        mean_gap=("gap", "mean"),
-        max_gap=("gap", "max"),
-        qos_met=("feasible", "mean"),
-        median_seconds=("seconds", "median"),
-        mean_evaluated=("evaluated", "mean"),
-    )
-    .reset_index()
+extra = ran.groupby("algorithm").agg(
+    mean_score=("score", "mean"),
+    median_seconds=("seconds", "median"),
+    mean_evaluated=("evaluated", "mean"),
 )
+summary = metrics.summarize(view).merge(extra, on="algorithm", how="left")
 st.dataframe(summary, hide_index=True, width="stretch")
 st.caption(
-    "gap = (optimum - method) / optimum on the objective score. It is empty when a "
-    "method breaks QoS or the mix has no feasible optimum, and those cases are left out of the averages."
+    "gap = (optimum - method) / optimum on the objective score, averaged only over the "
+    "'ok' mixes. qos_violated: the method broke QoS although a feasible allocation exists. "
+    "qos_impossible: no allocation meets QoS. skipped: the method was not run."
 )
 
 st.subheader("Gap per mix")
-heuristics = [h for h in charts.HEURISTICS if h in set(view["algorithm"])]
-gap_table = view[view["algorithm"].isin(heuristics)].pivot_table(
+heuristics = [h for h in charts.HEURISTICS if h in set(ran["algorithm"])]
+gap_table = ran[ran["algorithm"].isin(heuristics)].pivot_table(
     index="mix_id", columns="algorithm", values="gap", aggfunc="first", dropna=False
 )
 st.dataframe(gap_table, width="stretch")
 
 # ---------- Charts (EXP-7) ----------
 st.subheader("Charts")
-with tempfile.TemporaryDirectory() as tmp:
-    out = Path(tmp)
-    figures = {
-        "Gap distribution": charts.plot_gap_distribution(view, out),
-        "Runtime vs n": charts.plot_runtime(view, out),
-        "QoS feasibility": charts.plot_feasibility(view, out),
-    }
-    extra = charts.plot_gap_vs_characteristic(view, out)
-    for path in extra:
-        figures[path.stem.replace("_", " ").capitalize()] = path
+figures = render_figures(ran)
+cols = st.columns(2)
+for i, (name, png) in enumerate(figures.items()):
+    with cols[i % 2]:
+        st.markdown(f"**{name}**")
+        st.image(png)
 
-    names = list(figures)
-    cols = st.columns(2)
-    for i, name in enumerate(names):
-        with cols[i % 2]:
-            st.markdown(f"**{name}**")
-            st.image(figures[name].read_bytes())
-
-if not extra:
+if not any(trait in ran.columns for trait in charts.CHARACTERISTICS):
     st.caption(
         "Gap-vs-characteristic charts need the MOD-4 columns "
         f"({', '.join(charts.CHARACTERISTICS)}) in the CSV (EXP-6)."
@@ -163,4 +157,8 @@ with st.expander("Rows"):
 
 if len(skipped):
     with st.expander("Skipped rows"):
-        st.dataframe(skipped[["mix_id", "algorithm", "status", "n", "C", "B"]], hide_index=True, width="stretch")
+        st.dataframe(
+            skipped[["mix_id", "algorithm", "status", "n", "C", "B", "qos"]],
+            hide_index=True,
+            width="stretch",
+        )

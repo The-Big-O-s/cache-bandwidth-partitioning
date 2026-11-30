@@ -1,60 +1,51 @@
 """EXP-7: charts module. One script builds every figure from the results CSV.
 Usage:  python -m cbp.experiments.charts data/results.csv figures/
+
+Loading and the gap come from cbp.experiments.metrics (EXP-2), so there is a
+single definition of both. Only rows of methods that ran (status "ok") are drawn.
 """
 from __future__ import annotations
+
 import sys
 from pathlib import Path
+
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-# ADJUST to the real EXP-1 CSV: column names live only here.
+from cbp.experiments import metrics  # noqa: E402
+
+# Column names of the EXP-1 CSV live only here.
 COLS = {
     "mix": "mix_id",          # identifies the mix (same value for every method)
     "method": "algorithm",
-    "n": "n",       # number of apps
-    "score": "score",    # value of the problem's objective (what the gap uses)
+    "n": "n",                 # number of apps
+    "score": "score",         # value of the problem's objective (what the gap uses)
     "total": "total",
     "feasible": "feasible",   # True if QoS is met
     "seconds": "seconds",
 }
-OPTIMUM_ORDER = ("dp" ,"exact")                               # Result.algorithm of the exact optimum
-HEURISTICS = ["greedy", "equal_split"]               # Result.algorithm names compared with the optimum
+HEURISTICS = ["greedy", "equal_split"]               # algorithm names compared with the optimum
 CHARACTERISTICS = ["cache_sensitivity", "memory_intensity", "nonlinearity"]  # MOD-4
 
-def optimum_method(df: pd.DataFrame) -> str:
-    """Pick the reference method: DP if the CSV has it, otherwise the exact search."""
-    present = set(df[COLS["method"]])
-    for name in OPTIMUM_ORDER:
-        if name in present:
-            return name
-    raise ValueError(f"No optimum method in CSV; expected one of {OPTIMUM_ORDER}")
+
+def only_ran(df: pd.DataFrame) -> pd.DataFrame:
+    """Rows of methods that ran (status "ok"), with feasible as a plain bool."""
+    out = df[df["status"] == "ok"].copy()
+    out[COLS["feasible"]] = out[COLS["feasible"]].astype(bool)
+    return out
+
 
 def load_results(path) -> pd.DataFrame:
-    df = pd.read_csv(path)
+    """Read the runner's CSV and keep the rows that ran (skipped rows are dropped)."""
+    df = metrics.load_results(path)
     missing = [c for c in COLS.values() if c not in df.columns]
     if missing:
         raise ValueError(f"Missing columns in CSV: {missing}")
-    df[COLS["feasible"]] = df[COLS["feasible"]].astype(bool)
-    return df
+    return only_ran(df)
 
-def add_gap(df: pd.DataFrame) -> pd.DataFrame:
-    """gap = (optimum - heuristic) / optimum, both on the objective score.
-    NaN when the method breaks QoS or when the mix has no feasible optimum."""
-    m, me, t, f = COLS["mix"], COLS["method"], COLS["score"], COLS["feasible"]
-    ref = optimum_method(df)
-    opt = (
-        df[(df[me] == ref) & df[f]]
-        .drop_duplicates(m)
-        .set_index(m)[t]
-        .rename("optimum")
-    )
-    out = df.join(opt, on=m)
-    out["gap"] = (out["optimum"] - out[t]) / out["optimum"]
-    out.loc[~out[f] | (out["optimum"] <= 0), "gap"] = np.nan
-    return out
 
 def plot_gap_distribution(df: pd.DataFrame, out_dir: Path) -> Path:
     me, f = COLS["method"], COLS["feasible"]
@@ -75,6 +66,7 @@ def plot_gap_distribution(df: pd.DataFrame, out_dir: Path) -> Path:
     plt.close(fig)
     return path
 
+
 def plot_runtime(df: pd.DataFrame, out_dir: Path) -> Path:
     me, n, s = COLS["method"], COLS["n"], COLS["seconds"]
     fig, ax = plt.subplots(figsize=(6, 4))
@@ -93,12 +85,13 @@ def plot_runtime(df: pd.DataFrame, out_dir: Path) -> Path:
     plt.close(fig)
     return path
 
+
 def plot_feasibility(df: pd.DataFrame, out_dir: Path) -> Path:
     """Share of mixes where each method meets QoS."""
     me, f = COLS["method"], COLS["feasible"]
-    rate = df.groupby(me)[f].mean().sort_values(ascending=False)
+    rate = df.groupby(me)[f].mean().astype(float).sort_values(ascending=False)
     fig, ax = plt.subplots(figsize=(6, 4))
-    ax.bar(rate.index.astype(str), rate.values)
+    ax.bar(rate.index.astype(str), rate.to_numpy())
     ax.set_ylim(0, 1)
     ax.set_ylabel("share of mixes meeting QoS")
     ax.set_title("QoS feasibility by method")
@@ -108,6 +101,7 @@ def plot_feasibility(df: pd.DataFrame, out_dir: Path) -> Path:
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
+
 
 def plot_gap_vs_characteristic(df: pd.DataFrame, out_dir: Path) -> list[Path]:
     """One figure per MOD-4 characteristic present in the CSV."""
@@ -134,16 +128,18 @@ def plot_gap_vs_characteristic(df: pd.DataFrame, out_dir: Path) -> list[Path]:
         paths.append(path)
     return paths
 
+
 def build_all(csv_path, out_dir) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    df = add_gap(load_results(csv_path))
+    df = metrics.add_gap(load_results(csv_path))
     return [
         plot_gap_distribution(df, out_dir),
         plot_runtime(df, out_dir),
         plot_feasibility(df, out_dir),
         *plot_gap_vs_characteristic(df, out_dir),
     ]
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
