@@ -1,47 +1,83 @@
-"""EXP-5: full experiment run. Executes every sweep point from EXP-4 and writes
-the results CSV that the charts (EXP-7), the app (APP-5) and the report read.
-    python -m cbp.experiments.full_run                 # full sweep -> data/results.csv
+"""EXP-5: full experiment run. Executes every EXP-4 sweep point with the EXP-1
+runner and writes the results CSV read by the charts (EXP-7), metrics and the app.
+
+    python -m cbp.experiments.full_run                 # -> data/results.csv
+    python -m cbp.experiments.full_run --quick         # tiny sweep, a few seconds
     python -m cbp.experiments.full_run --out other.csv
 """
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
-import pandas as pd
-from cbp.experiments.runner import run_mix  # ADJUST: name of EXP-1's per-mix runner
-from cbp.experiments.sweeps import SweepPoint, sweep_points, to_mix_spec
+import json
+import sys
+from collections.abc import Iterable, Sequence
 
-__all__ = ["FULL_SWEEP", "run_full", "main"]
-
-# The frozen configuration of the final experiment. Changing it changes the results,
-# so it lives in one place and is written into the CSV's provenance (see run_full).
-FULL_SWEEP = dict(
-    n_values=(2, 3, 4),
-    seeds=range(10),
+from cbp.experiments.runner import run_mix, write_csv
+from cbp.experiments.sweeps import (
+    CONTENTION,
+    MIXES,
+    OBJECTIVES,
+    QOS_LEVELS,
+    SweepPoint,
+    sweep_points,
+    to_mix_spec,
 )
 
-def run_full(points: list[SweepPoint] | None = None) -> pd.DataFrame:
-    """Run every point and return one DataFrame with one row per (point, method).
-    Rows the runner marks as "skipped" (for example exact on large n) are dropped,
-    so charts.py only sees real results.
-    """
-    points = list(sweep_points(**FULL_SWEEP)) if points is None else points
-    rows: list[dict] = []
-    for point in points:
-        rows.extend(run_mix(to_mix_spec(point)))
-    df = pd.DataFrame(rows)
-    df = df[df["status"] != "skipped"]
-    # charts.py (COLS) expects "method"; the runner calls it "algorithm".
-    return df.rename(columns={"algorithm": "method"}).reset_index(drop=True)
+__all__ = ["FULL_SWEEP", "QUICK_SWEEP", "run_full", "config_record", "main"]
 
-def main() -> None:
+FULL_SWEEP = dict(n_values=(2, 3, 4), seeds=tuple(range(10)))
+QUICK_SWEEP = dict(n_values=(2,), seeds=(0,))
+
+PROGRESS_EVERY = 25
+
+
+def run_full(points: Iterable[SweepPoint] | None = None, progress: bool = True) -> list[dict]:
+    """Run every point through the EXP-1 runner and return all rows.
+
+    Rows the runner marks "skipped" are kept. Consumers filter on "status".
+    """
+    points = list(sweep_points(**FULL_SWEEP) if points is None else points)
+    rows: list[dict] = []
+    for i, point in enumerate(points, start=1):
+        rows.extend(run_mix(to_mix_spec(point)))
+        if progress and (i % PROGRESS_EVERY == 0 or i == len(points)):
+            print(f"[full_run] {i}/{len(points)} points", file=sys.stderr, flush=True)
+    return rows
+
+
+def config_record(points: Sequence[SweepPoint], sweep: str) -> dict:
+    """Provenance: the levels this run used, written next to the CSV."""
+    return {
+        "sweep": sweep,
+        "points": len(points),
+        "n_values": sorted({p.n for p in points}),
+        "seeds": sorted({p.seed for p in points}),
+        "contention": CONTENTION,
+        "qos_levels": list(QOS_LEVELS),
+        "mixes": list(MIXES),
+        "objectives": list(OBJECTIVES),
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the full experiment sweep.")
-    parser.add_argument("--out", default="data/results.csv")
-    args = parser.parse_args()
-    df = run_full()
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(out, index=False)
-    print(f"{len(df)} rows from {df['mix_id'].nunique()} sweep points -> {out}")
+    parser.add_argument("--out", default="data/results.csv", help="CSV output path")
+    parser.add_argument("--quick", action="store_true", help="tiny sweep for a fast check")
+    parser.add_argument("--quiet", action="store_true", help="no progress output")
+    args = parser.parse_args(argv)
+
+    name, sweep = ("quick", QUICK_SWEEP) if args.quick else ("full", FULL_SWEEP)
+    points = list(sweep_points(**sweep))
+    rows = run_full(points, progress=not args.quiet)
+
+    out = write_csv(rows, args.out)
+    out.with_suffix(".config.json").write_text(
+        json.dumps(config_record(points, name), indent=2), encoding="utf-8"
+    )
+    skipped = sum(1 for r in rows if r["status"] == "skipped")
+    print(f"{len(rows)} rows ({skipped} skipped) from {len(points)} sweep points -> {out}")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
