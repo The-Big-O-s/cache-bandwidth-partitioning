@@ -1,5 +1,7 @@
 # CBP: Cache & Bandwidth Partitioning
 
+**Live app:** https://cbpartitioning.streamlit.app
+
 Several programs share a processor's last-level cache and its memory bandwidth.
 CBP models how each program's performance depends on how much of each resource
 it gets. It then compares algorithms that split a fixed budget of cache units (`C`)
@@ -77,7 +79,8 @@ print(approx.allocation, approx.score, approx.feasible)
 
 ## Getting started
 
-Requires Python 3.10+ (developed on 3.14).
+Developed and tested on Python 3.14. `requirements.txt` pins the exact library
+versions the project was finished with, so the deployed app keeps working.
 
 ```bash
 python -m venv .venv
@@ -101,7 +104,9 @@ pytest
 ## Experiments
 
 All experiment code lives in `cbp.experiments`. Outputs go to `data/` and
-`figures/`. Both folders are git-ignored because their contents are regenerated.
+`figures/`. `data/results.csv` is committed so the app's results page has data
+to show; every other generated file (`figures/`, `data/manifest.json`,
+`data/*.config.json`) is git-ignored because it is regenerated.
 
 ### One-command reproduction
 
@@ -131,8 +136,8 @@ shows whether the code or the libraries changed.
 | EXP-4 | `cbp.experiments.sweeps` | Sweep definitions: contention (`high`/`medium`/`low`), QoS levels (`none`/`0.3`/`0.5`), objectives and mix groups |
 | EXP-5 | `python -m cbp.experiments.full_run [--quick]` | Runs every sweep point |
 | EXP-6 | `python -m cbp.experiments.gap_analysis data/results.csv` | Gap vs. program characteristics, and win rates by scenario (`data/exp6_*.csv`) |
-| EXP-7 | `python -m cbp.experiments.charts` | Builds the figures from the results CSV |
-| EXP-8 | `python -m cbp.experiments.reproduce` | Runs all of the above in one command |
+| EXP-7 | `python -m cbp.experiments.charts data/results.csv figures` | Builds the figures from the results CSV |
+| EXP-8 | `python -m cbp.experiments.reproduce` | Runs EXP-5, the EXP-2 summary and EXP-7 in one command (EXP-3 and EXP-6 are run separately) |
 
 A gap is only reported when it is meaningful. Each row gets an `outcome`: `ok`,
 `qos_violated`, `qos_impossible`, `skipped` or `no_reference`. Only `ok` rows are
@@ -156,5 +161,10 @@ src/cbp/algorithms/     exact, dp, greedy, equal_split, registry
 src/cbp/experiments/    runner, metrics, sweeps, full_run, scaling,
                         gap_analysis, charts, reproduce
 tests/                  pytest suite
-data/, figures/         generated outputs (git-ignored)
+data/                   results.csv (committed) and other generated outputs
+figures/                generated figures (git-ignored)
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
